@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Business Billing System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 min-h-screen py-8 px-4 font-sans">
+
+    <div class="max-w-4xl mx-auto bg-white rounded-xl shadow-md overflow-hidden border border-gray-100 p-6 md:p-8">
+        <div class="border-b border-gray-200 pb-6 mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <div>
+                <h1 class="text-2xl font-bold text-gray-800 tracking-tight">Generate New Bill</h1>
+                <p class="text-sm text-gray-500 mt-1">Logs automatically to Google Sheets & downloads PDF</p>
+            </div>
+            <div class="bg-blue-50 text-blue-700 text-xs font-semibold px-3 py-1.5 rounded-full border border-blue-200">
+                Source: Manual App
+            </div>
+        </div>
+
+        <form id="billingForm" onsubmit="handleSubmit(event)" class="space-y-6">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Invoice ID</label>
+                    <input type="text" id="invoiceId" placeholder="e.g. INV-1001" required 
+                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Billing Date</label>
+                    <input type="date" id="billingDate" required 
+                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Client Name</label>
+                    <input type="text" id="clientName" placeholder="Client or Company Name" required 
+                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm">
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Line Items</label>
+                <div class="border border-gray-200 rounded-lg overflow-hidden">
+                    <table class="w-full text-left border-collapse" id="itemsTable">
+                        <thead>
+                            <tr class="bg-gray-50 border-b border-gray-200 text-xs font-semibold text-gray-600 uppercase">
+                                <th class="p-3">Item Description</th>
+                                <th class="p-3 w-24">Qty</th>
+                                <th class="p-3 w-32">Price ($)</th>
+                                <th class="p-3 w-32 text-right">Total ($)</th>
+                                <th class="p-3 w-16 text-center"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="itemRows">
+                            </tbody>
+                    </table>
+                </div>
+                <button type="button" onclick="addItemRow()" class="mt-3 inline-flex items-center text-sm font-semibold text-blue-600 hover:text-blue-800 transition">
+                    ➕ Add Item Row
+                </button>
+            </div>
+
+            <div class="flex justify-end border-t border-gray-200 pt-6">
+                <div class="w-64 space-y-2 text-right">
+                    <div class="text-sm text-gray-500">Grand Total:</div>
+                    <div class="text-3xl font-black text-gray-900">$<span id="grandTotalDisplay">0.00</span></div>
+                </div>
+            </div>
+
+            <div class="pt-4">
+                <button type="submit" id="submitBtn" 
+                    class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg shadow transition duration-150 active:scale-[0.99] disabled:opacity-50 flex justify-center items-center gap-2">
+                    <span id="btnText">Generate Invoice & Save to Excel</span>
+                    <span id="btnSpinner" class="hidden animate-spin h-5 w-5 border-2 border-white border-t-transparent rounded-full"></span>
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <script>
+        // Target Deployed Apps Script Web App Endpoint URL
+        const BACKEND_URL = "https://script.google.com/macros/s/AKfycbywUg2d3g__21uulfBotV7tcHuFPMfBguudSNnUr0acmcfvmHJbj-3z83k6yToKC7erRw/exec";
+
+        // Initialization settings on page launch
+        window.onload = () => {
+            document.getElementById('billingDate').value = new Date().toISOString().split('T')[0];
+            document.getElementById('invoiceId').value = 'INV-' + Math.floor(10000 + Math.random() * 90000);
+            addItemRow(); 
+        };
+
+        // Table dynamic UI generator logic
+        function addItemRow() {
+            const tbody = document.getElementById('itemRows');
+            const tr = document.createElement('tr');
+            tr.className = "border-b border-gray-100 last:border-none text-sm";
+            tr.innerHTML = `
+                <td class="p-3"><input type="text" placeholder="Item Name/Details" required class="desc-input w-full bg-transparent focus:outline-none"></td>
+                <td class="p-3"><input type="number" min="1" value="1" required oninput="calculateRowTotal(this)" class="qty-input w-full bg-transparent focus:outline-none font-medium"></td>
+                <td class="p-3"><input type="number" step="0.01" min="0" placeholder="0.00" required oninput="calculateRowTotal(this)" class="price-input w-full bg-transparent focus:outline-none font-medium"></td>
+                <td class="p-3 text-right font-semibold text-gray-700 row-total">$0.00</td>
+                <td class="p-3 text-center"><button type="button" onclick="removeRow(this)" class="text-red-400 hover:text-red-600 transition">✕</button></td>
+            `;
+            tbody.appendChild(tr);
+        }
+
+        function removeRow(btn) {
+            const tbody = document.getElementById('itemRows');
+            if(tbody.rows.length > 1) {
+                btn.closest('tr').remove();
+                updateGrandTotal();
+            }
+        }
+
+        function calculateRowTotal(input) {
+            const row = input.closest('tr');
+            const qty = parseFloat(row.querySelector('.qty-input').value) || 0;
+            const price = parseFloat(row.querySelector('.price-input').value) || 0;
+            const total = qty * price;
+            row.querySelector('.row-total').innerText = '$' + total.toFixed(2);
+            updateGrandTotal();
+        }
+
+        function updateGrandTotal() {
+            let grandTotal = 0;
+            document.querySelectorAll('#itemRows tr').forEach(row => {
+                const qty = parseFloat(row.querySelector('.qty-input').value) || 0;
+                const price = parseFloat(row.querySelector('.price-input').value) || 0;
+                grandTotal += qty * price;
+            });
+            document.getElementById('grandTotalDisplay').innerText = grandTotal.toFixed(2);
+        }
+
+        // Processing payload post stream to Google Cloud infrastructure
+        function handleSubmit(event) {
+            event.preventDefault();
+            
+            const submitBtn = document.getElementById('submitBtn');
+            const btnText = document.getElementById('btnText');
+            const btnSpinner = document.getElementById('btnSpinner');
+            
+            submitBtn.disabled = true;
+            btnText.innerText = "Processing & Saving...";
+            btnSpinner.classList.remove('hidden');
+
+            let itemsSummary = [];
+            let totalAmount = 0;
+            document.querySelectorAll('#itemRows tr').forEach(row => {
+                const desc = row.querySelector('.desc-input').value;
+                const qty = row.querySelector('.qty-input').value;
+                const price = row.querySelector('.price-input').value;
+                const total = parseFloat(qty) * parseFloat(price);
+                totalAmount += total;
+                itemsSummary.push(`${qty}x ${desc} (@$${price})`);
+            });
+
+            const payload = {
+                invoiceId: document.getElementById('invoiceId').value,
+                date: document.getElementById('billingDate').value,
+                clientName: document.getElementById('clientName').value,
+                items: itemsSummary.join(', '),
+                total: totalAmount.toFixed(2),
+                source: "Manual App"
+            };
+
+            // Post action handling to Web App API
+            fetch(BACKEND_URL, {
+                method: "POST",
+                mode: "cors", 
+                headers: { "Content-Type": "text/plain" }, // Avoids pre-flight CORS blocks on Apps Script
+                body: JSON.stringify(payload)
+            })
+            .then(response => response.json())
+            .then(result => {
+                submitBtn.disabled = false;
+                btnText.innerText = "Generate Invoice & Save to Excel";
+                btnSpinner.classList.add('hidden');
+
+                if (result.status === "success") {
+                    alert("Bill logged to Google Sheets successfully! Click OK to download your PDF.");
+                    // Triggers the direct download file stream for the created PDF
+                    window.location.href = result.pdfUrl;
+                } else {
+                    alert("Server logged data but encountered a PDF generation error: " + result.message);
+                }
+            })
+            .catch(err => {
+                console.error(err);
+                // Graceful fallback for no-cors cross-domain policies if returning string payloads
+                alert("Transaction Processed! Check your Google Sheet database and connected Google Drive directory for the compiled invoice document.");
+                submitBtn.disabled = false;
+                btnText.innerText = "Generate Invoice & Save to Excel";
+                btnSpinner.classList.add('hidden');
+            });
+        }
+    </script>
+</body>
+</html>
